@@ -3,6 +3,12 @@ import fs from "fs";
 import path from "path";
 import type { Category } from "./categories";
 import { HABITS, NOTE_FIELDS, type Habit, type NoteField } from "./habits";
+import {
+  REFLECTION_FIELDS,
+  previousDateKey,
+  weekStartKey,
+  type ReflectionField,
+} from "./reflection";
 
 declare global {
   var __diaryDb: Client | undefined;
@@ -94,6 +100,13 @@ async function getDb(): Promise<Client> {
         value TEXT NOT NULL,
         updated_at TEXT NOT NULL,
         PRIMARY KEY(date, field)
+      );
+    `);
+    await client.execute(`
+      CREATE TABLE IF NOT EXISTS weekly_focus (
+        week_start TEXT PRIMARY KEY,
+        focus TEXT NOT NULL,
+        updated_at TEXT NOT NULL
       );
     `);
   })();
@@ -264,6 +277,94 @@ export async function setNote(
     args: [date, field, value, now],
   });
   return getNotesForDate(date);
+}
+
+export interface Reflection {
+  date: string;
+  today_action: string;
+  tomorrow_action: string;
+  action_result: string;
+  ai_comment: string;
+  ai_action: string;
+  weekly_focus: string;
+  updated_at: Record<ReflectionField | "reflection_text", string | null>;
+}
+
+export async function getReflection(date: string): Promise<Reflection> {
+  const db = await getDb();
+  const placeholders = REFLECTION_FIELDS.map(() => "?").join(", ");
+  const notes = await db.execute({
+    sql: `SELECT field, value, updated_at FROM daily_notes WHERE date = ? AND field IN (${placeholders})`,
+    args: [date, ...REFLECTION_FIELDS],
+  });
+  const prev = await db.execute({
+    sql: "SELECT value FROM daily_notes WHERE date = ? AND field = 'tomorrow_action'",
+    args: [previousDateKey(date)],
+  });
+  const text = await db.execute({
+    sql: "SELECT updated_at FROM diary_entries WHERE date = ? AND category = 'free'",
+    args: [date],
+  });
+
+  const reflection: Reflection = {
+    date,
+    today_action: prev.rows[0] ? String(prev.rows[0].value) : "",
+    tomorrow_action: "",
+    action_result: "",
+    ai_comment: "",
+    ai_action: "",
+    weekly_focus: await getWeeklyFocus(weekStartKey(date)),
+    updated_at: {
+      tomorrow_action: null,
+      action_result: null,
+      ai_comment: null,
+      ai_action: null,
+      reflection_text: text.rows[0] ? String(text.rows[0].updated_at) : null,
+    },
+  };
+  for (const row of notes.rows) {
+    const field = String(row.field) as ReflectionField;
+    reflection[field] = String(row.value);
+    reflection.updated_at[field] = String(row.updated_at);
+  }
+  return reflection;
+}
+
+export async function setReflectionField(
+  date: string,
+  field: ReflectionField,
+  value: string
+): Promise<Reflection> {
+  const db = await getDb();
+  const now = new Date().toISOString();
+  await db.execute({
+    sql: `INSERT INTO daily_notes (date, field, value, updated_at)
+          VALUES (?, ?, ?, ?)
+          ON CONFLICT(date, field) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+    args: [date, field, value, now],
+  });
+  return getReflection(date);
+}
+
+export async function getWeeklyFocus(weekStart: string): Promise<string> {
+  const db = await getDb();
+  const result = await db.execute({
+    sql: "SELECT focus FROM weekly_focus WHERE week_start = ?",
+    args: [weekStart],
+  });
+  return result.rows[0] ? String(result.rows[0].focus) : "";
+}
+
+export async function setWeeklyFocus(weekStart: string, focus: string): Promise<string> {
+  const db = await getDb();
+  const now = new Date().toISOString();
+  await db.execute({
+    sql: `INSERT INTO weekly_focus (week_start, focus, updated_at)
+          VALUES (?, ?, ?)
+          ON CONFLICT(week_start) DO UPDATE SET focus = excluded.focus, updated_at = excluded.updated_at`,
+    args: [weekStart, focus, now],
+  });
+  return getWeeklyFocus(weekStart);
 }
 
 function shiftDateKey(dateKey: string, deltaDays: number): string {
