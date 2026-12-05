@@ -10,6 +10,9 @@ import {
   type ReflectionField,
 } from "./reflection";
 
+// daily_notes に置く「振り返り本文（フリー）を最後に保存した時刻」の field 名
+const REFLECTION_TEXT_AT = "reflection_text_at";
+
 declare global {
   var __diaryDb: Client | undefined;
   var __diaryDbReady: Promise<void> | undefined;
@@ -172,6 +175,15 @@ export async function upsertEntry(
           ON CONFLICT(date, category) DO UPDATE SET content_ja = excluded.content_ja, updated_at = excluded.updated_at`,
     args: [date, category, contentJa, now],
   });
+  if (category === "free") {
+    // 振り返り本文の更新時刻。英訳・メモの保存では変わらないよう別に持つ
+    await db.execute({
+      sql: `INSERT INTO daily_notes (date, field, value, updated_at)
+            VALUES (?, '${REFLECTION_TEXT_AT}', ?, ?)
+            ON CONFLICT(date, field) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      args: [date, now, now],
+    });
+  }
   return (await getEntry(date, category))!;
 }
 
@@ -302,7 +314,7 @@ export async function getReflection(date: string): Promise<Reflection> {
     args: [previousDateKey(date)],
   });
   const text = await db.execute({
-    sql: "SELECT updated_at FROM diary_entries WHERE date = ? AND category = 'free'",
+    sql: `SELECT updated_at FROM daily_notes WHERE date = ? AND field = '${REFLECTION_TEXT_AT}'`,
     args: [date],
   });
 

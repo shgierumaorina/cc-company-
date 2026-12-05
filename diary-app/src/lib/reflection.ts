@@ -95,6 +95,11 @@ export function reflectionInputUpdatedAt(r: {
   return newer(reflection_text, tomorrow_action);
 }
 
+// 入力欄の中身を、読み直した保存値で入れ替えてよいか。打ちかけ（保存済みと違う）なら残す。
+export function nextDraft(draft: string, oldSaved: string, newSaved: string): string {
+  return draft === oldSaved ? newSaved : draft;
+}
+
 export type AiCommentStatus = "none" | "waiting" | "stale" | "ready";
 
 export function aiCommentStatus(input: {

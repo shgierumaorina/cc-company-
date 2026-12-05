@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Reflection } from "@/lib/db";
 import {
   aiCommentStatus,
+  nextDraft,
   reflectionInputUpdatedAt,
   weekStartKey,
   type ReflectionField,
@@ -26,21 +27,34 @@ export default function ReflectionPanel({ date, todayKey, reflectionTextUpdatedA
   const [error, setError] = useState<string | null>(null);
   const dateRef = useRef(date);
 
+  const savedTomorrowRef = useRef("");
+
+  // 受け取ったデータを反映する。明日の一手の入力欄は、打ちかけなら残す（force のときは保存値に揃える）
+  const apply = useCallback((json: Reflection, force = false) => {
+    const oldSaved = savedTomorrowRef.current;
+    savedTomorrowRef.current = json.tomorrow_action;
+    setData(json);
+    setTomorrow((prev) => (force ? json.tomorrow_action : nextDraft(prev, oldSaved, json.tomorrow_action)));
+  }, []);
+
   const load = useCallback(async () => {
     const target = date;
     const res = await fetch(`/api/reflection/${target}`);
-    if (!res.ok) throw new Error("読み込みに失敗しました");
+    if (!res.ok) throw new Error(`読み込みに失敗しました（${res.status}）`);
     const json = (await res.json()) as Reflection;
     if (dateRef.current !== target) return; // 古い日付の応答で上書きしない
-    setData(json);
-    setTomorrow(json.tomorrow_action);
-  }, [date]);
+    apply(json);
+  }, [date, apply]);
+
+  const loadWithError = useCallback(() => {
+    load().catch((e: Error) => setError(e.message || "読み込みに失敗しました"));
+  }, [load]);
 
   useEffect(() => {
     // 日付が変わった時の状態リセットは、親が key={date} で作り直して行う
     dateRef.current = date;
-    load().catch((e: Error) => setError(e.message));
-  }, [date, reflectionTextUpdatedAt, load]);
+    loadWithError();
+  }, [date, reflectionTextUpdatedAt, loadWithError]);
 
   const status = data
     ? aiCommentStatus({
@@ -54,38 +68,49 @@ export default function ReflectionPanel({ date, todayKey, reflectionTextUpdatedA
   // ツッコミ待ちの間は1分おきに読み直す
   useEffect(() => {
     if (status !== "waiting") return;
-    const id = setInterval(() => load().catch(() => {}), POLL_MS);
+    const id = setInterval(loadWithError, POLL_MS);
     return () => clearInterval(id);
-  }, [status, load]);
+  }, [status, loadWithError]);
 
   const save = async (field: ReflectionField, value: string) => {
     setError(null);
-    const res = await fetch(`/api/reflection/${date}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ field, value }),
-    });
-    if (!res.ok) return setError("保存に失敗しました");
-    const json = (await res.json()) as Reflection;
-    if (dateRef.current === date) {
-      setData(json);
-      setTomorrow(json.tomorrow_action);
+    try {
+      const res = await fetch(`/api/reflection/${date}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ field, value }),
+      });
+      if (!res.ok) throw new Error(`保存に失敗しました（${res.status}）`);
+      const json = (await res.json()) as Reflection;
+      if (dateRef.current === date) apply(json, field === "tomorrow_action");
+    } catch (e) {
+      setError((e as Error).message || "保存に失敗しました");
     }
   };
 
   const saveFocus = async () => {
     setError(null);
-    const res = await fetch(`/api/weekly-focus/${weekStartKey(date)}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ focus: focusDraft }),
-    });
-    if (!res.ok) return setError("保存に失敗しました");
-    setEditingFocus(false);
-    await load();
+    try {
+      const res = await fetch(`/api/weekly-focus/${weekStartKey(date)}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ focus: focusDraft }),
+      });
+      if (!res.ok) throw new Error(`保存に失敗しました（${res.status}）`);
+      setEditingFocus(false);
+      await load();
+    } catch (e) {
+      setError((e as Error).message || "保存に失敗しました");
+    }
   };
 
-  if (!data) return <div className="reflection-panel">読み込み中…</div>;
+  if (!data) {
+    return (
+      <div className="reflection-panel">
+        {error ? <p className="reflection-error">{error}</p> : "読み込み中…"}
+      </div>
+    );
+  }
 
   const result = data.action_result;
   const showAiAction = status === "ready" && data.ai_action && data.ai_action !== data.tomorrow_action;

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   aiCommentStatus,
   logicalDateKey,
+  nextDraft,
   previousDateKey,
   reflectionInputUpdatedAt,
   validateReflectionValue,
@@ -62,6 +63,14 @@ test("reflectionInputUpdatedAt: AI案の採用は書き直しと見なさない"
     ),
     t(14)
   );
+});
+
+test("nextDraft: 打ちかけの入力は読み直しで消さない", () => {
+  // 下書き＝保存済みと同じ → 新しい保存値に入れ替える
+  assert.equal(nextDraft("A", "A", "B"), "B");
+  // 打ちかけ（保存済みと違う）→ そのまま残す
+  assert.equal(nextDraft("打ちかけ", "A", "A"), "打ちかけ");
+  assert.equal(nextDraft("打ちかけ", "", "B"), "打ちかけ");
 });
 
 test("aiCommentStatus", () => {
