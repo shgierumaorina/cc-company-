@@ -155,7 +155,9 @@ export function appendChat(raw: string | null | undefined, role: unknown, text: 
   const trimmed = text.trim();
   if (!trimmed || trimmed.length > CHAT_TEXT_MAX) return null;
   const chat = parseChat(raw);
-  if (chat.length >= CHAT_MAX_MESSAGES) return null;
+  // 本人の発言は最後の1枠を残して止める（AIの返事が書けずに毎回やり直しになるのを防ぐ）
+  const limit = role === "user" ? CHAT_MAX_MESSAGES - 1 : CHAT_MAX_MESSAGES;
+  if (chat.length >= limit) return null;
   return JSON.stringify([...chat, { role: role as ChatRole, text: trimmed, at }]);
 }
 

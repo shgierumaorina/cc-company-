@@ -127,7 +127,10 @@ test("appendChat: 追加・検証・上限", () => {
   assert.equal(appendChat(one, "ai", "あ".repeat(1001), "t"), null);
   assert.ok(appendChat(one, "ai", "あ".repeat(1000), "t"));
   let raw: string | null = "";
-  for (let i = 0; i < 30; i++) raw = appendChat(raw, "user", `m${i}`, "t");
+  for (let i = 0; i < 29; i++) raw = appendChat(raw, "user", `m${i}`, "t");
+  assert.equal(appendChat(raw, "user", "over", "t"), null); // 本人は29件まで
+  raw = appendChat(raw, "ai", "last", "t");
+  assert.ok(raw); // AIの返事の枠は残る
   assert.equal(appendChat(raw, "ai", "over", "t"), null);
 });
 
