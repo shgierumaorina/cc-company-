@@ -70,6 +70,31 @@ export function weekStartKey(dateKey: string): string {
   return formatKey(date);
 }
 
+function newer(a: string | null, b: string | null): string | null {
+  if (!a) return b;
+  if (!b) return a;
+  return Date.parse(a) >= Date.parse(b) ? a : b;
+}
+
+// ツッコミを作り直すきっかけになる「入力の更新時刻」。
+// 明日の一手がAI案そのもの（[AI案にする]で採用しただけ）なら、その更新は数えない。
+// PC側（段階2）もこの関数と同じ判定を使うこと。
+export function reflectionInputUpdatedAt(r: {
+  tomorrow_action: string;
+  ai_action: string;
+  updated_at: {
+    reflection_text: string | null;
+    tomorrow_action: string | null;
+    ai_comment: string | null;
+  };
+}): string | null {
+  const { reflection_text, tomorrow_action, ai_comment } = r.updated_at;
+  if (r.ai_action && r.tomorrow_action === r.ai_action) {
+    return newer(reflection_text, ai_comment);
+  }
+  return newer(reflection_text, tomorrow_action);
+}
+
 export type AiCommentStatus = "none" | "waiting" | "stale" | "ready";
 
 export function aiCommentStatus(input: {

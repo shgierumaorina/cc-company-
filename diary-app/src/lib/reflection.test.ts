@@ -4,6 +4,7 @@ import {
   aiCommentStatus,
   logicalDateKey,
   previousDateKey,
+  reflectionInputUpdatedAt,
   validateReflectionValue,
   weekStartKey,
 } from "./reflection.ts";
@@ -32,6 +33,35 @@ test("validateReflectionValue", () => {
   assert.equal(validateReflectionValue("action_result", "done"), "done");
   assert.equal(validateReflectionValue("action_result", "yes"), null);
   assert.equal(validateReflectionValue("tomorrow_action", 1), null);
+});
+
+test("reflectionInputUpdatedAt: AI案の採用は書き直しと見なさない", () => {
+  const t = (h: number) => `2026-12-05T${String(h).padStart(2, "0")}:00:00.000Z`;
+  const r = (over: object) => ({
+    tomorrow_action: "A",
+    ai_action: "",
+    updated_at: { reflection_text: null, tomorrow_action: t(10), ai_comment: null },
+    ...over,
+  });
+  // 普通は本文と明日の一手の新しい方
+  assert.equal(
+    reflectionInputUpdatedAt(r({ updated_at: { reflection_text: t(11), tomorrow_action: t(10), ai_comment: null } })),
+    t(11)
+  );
+  // AI案を採用（本文なし）→ ツッコミの時刻（= ready のまま）
+  assert.equal(
+    reflectionInputUpdatedAt(
+      r({ ai_action: "A", updated_at: { reflection_text: null, tomorrow_action: t(13), ai_comment: t(12) } })
+    ),
+    t(12)
+  );
+  // AI案を採用した後に本文を書き直した → 本文の時刻
+  assert.equal(
+    reflectionInputUpdatedAt(
+      r({ ai_action: "A", updated_at: { reflection_text: t(14), tomorrow_action: t(13), ai_comment: t(12) } })
+    ),
+    t(14)
+  );
 });
 
 test("aiCommentStatus", () => {
