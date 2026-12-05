@@ -1,0 +1,158 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { Reflection } from "@/lib/db";
+import {
+  aiCommentStatus,
+  reflectionInputUpdatedAt,
+  weekStartKey,
+  type ReflectionField,
+} from "@/lib/reflection";
+
+interface ReflectionPanelProps {
+  date: string;
+  todayKey: string;
+  // 振り返り本文（DiaryPanel）が保存された時刻。変わったら読み直す
+  reflectionTextUpdatedAt: string | null;
+}
+
+const POLL_MS = 60_000;
+
+export default function ReflectionPanel({ date, todayKey, reflectionTextUpdatedAt }: ReflectionPanelProps) {
+  const [data, setData] = useState<Reflection | null>(null);
+  const [tomorrow, setTomorrow] = useState("");
+  const [focusDraft, setFocusDraft] = useState("");
+  const [editingFocus, setEditingFocus] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const dateRef = useRef(date);
+
+  const load = useCallback(async () => {
+    const target = date;
+    const res = await fetch(`/api/reflection/${target}`);
+    if (!res.ok) throw new Error("読み込みに失敗しました");
+    const json = (await res.json()) as Reflection;
+    if (dateRef.current !== target) return; // 古い日付の応答で上書きしない
+    setData(json);
+    setTomorrow(json.tomorrow_action);
+  }, [date]);
+
+  useEffect(() => {
+    // 日付が変わった時の状態リセットは、親が key={date} で作り直して行う
+    dateRef.current = date;
+    load().catch((e: Error) => setError(e.message));
+  }, [date, reflectionTextUpdatedAt, load]);
+
+  const status = data
+    ? aiCommentStatus({
+        date,
+        todayKey,
+        inputUpdatedAt: reflectionInputUpdatedAt(data),
+        aiCommentUpdatedAt: data.updated_at.ai_comment,
+      })
+    : "none";
+
+  // ツッコミ待ちの間は1分おきに読み直す
+  useEffect(() => {
+    if (status !== "waiting") return;
+    const id = setInterval(() => load().catch(() => {}), POLL_MS);
+    return () => clearInterval(id);
+  }, [status, load]);
+
+  const save = async (field: ReflectionField, value: string) => {
+    setError(null);
+    const res = await fetch(`/api/reflection/${date}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ field, value }),
+    });
+    if (!res.ok) return setError("保存に失敗しました");
+    const json = (await res.json()) as Reflection;
+    if (dateRef.current === date) {
+      setData(json);
+      setTomorrow(json.tomorrow_action);
+    }
+  };
+
+  const saveFocus = async () => {
+    setError(null);
+    const res = await fetch(`/api/weekly-focus/${weekStartKey(date)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ focus: focusDraft }),
+    });
+    if (!res.ok) return setError("保存に失敗しました");
+    setEditingFocus(false);
+    await load();
+  };
+
+  if (!data) return <div className="reflection-panel">読み込み中…</div>;
+
+  const result = data.action_result;
+  const showAiAction = status === "ready" && data.ai_action && data.ai_action !== data.tomorrow_action;
+
+  return (
+    <div className="reflection-panel">
+      <section>
+        <h3>🎯 今週の重点</h3>
+        {data.weekly_focus && !editingFocus ? (
+          <p>
+            {data.weekly_focus}{" "}
+            <button type="button" onClick={() => { setFocusDraft(data.weekly_focus); setEditingFocus(true); }}>
+              変える
+            </button>
+          </p>
+        ) : (
+          <p>
+            <input type="text" maxLength={100} value={focusDraft} placeholder="今週はこれ1つ"
+              onChange={(e) => setFocusDraft(e.target.value)} />
+            <button type="button" onClick={saveFocus}>決める</button>
+          </p>
+        )}
+      </section>
+
+      <section>
+        <h3>☀️ 今日の一手</h3>
+        {data.today_action ? (
+          <>
+            <p>{data.today_action}</p>
+            <p>
+              {(["done", "not_done"] as const).map((v) => (
+                <button key={v} type="button" className={result === v ? "is-active" : undefined}
+                  onClick={() => save("action_result", result === v ? "" : v)}>
+                  {v === "done" ? "できた" : "できなかった"}
+                </button>
+              ))}
+            </p>
+          </>
+        ) : (
+          <p className="muted">昨夜の一手はありません</p>
+        )}
+      </section>
+
+      <section>
+        <h3>👉 明日の一手（15分でできること）</h3>
+        <p>
+          <input type="text" maxLength={200} value={tomorrow} onChange={(e) => setTomorrow(e.target.value)} />
+          <button type="button" onClick={() => save("tomorrow_action", tomorrow)}>保存</button>
+        </p>
+      </section>
+
+      {status !== "none" && (
+        <section>
+          <h3>🔥 AIのツッコミ</h3>
+          {status === "waiting" && <p className="muted">考え中…（PCが数分で書き込みます）</p>}
+          {status === "stale" && <p className="muted">ツッコミが届いていません。PCが止まっていたかも</p>}
+          {status === "ready" && <p className="reflection-ai">{data.ai_comment}</p>}
+          {showAiAction && (
+            <p>
+              AI案：{data.ai_action}{" "}
+              <button type="button" onClick={() => save("tomorrow_action", data.ai_action)}>AI案にする</button>
+            </p>
+          )}
+        </section>
+      )}
+
+      {error && <p className="reflection-error">{error}</p>}
+    </div>
+  );
+}
