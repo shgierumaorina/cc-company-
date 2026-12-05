@@ -69,7 +69,8 @@ export default function ReflectionPanel({ date, todayKey, reflectionTextUpdatedA
       })
     : "none";
 
-  const awaitingReply = data ? chatAwaitingReply(data.chat) : false;
+  // 返事はPCが「その日」の分だけ書くので、過去の日付では待たない
+  const awaitingReply = data ? date >= todayKey && chatAwaitingReply(data.chat) : false;
 
   // ツッコミ待ち・返事待ちの間は1分おきに読み直す
   useEffect(() => {
@@ -203,19 +204,23 @@ export default function ReflectionPanel({ date, todayKey, reflectionTextUpdatedA
               <button type="button" onClick={() => save("tomorrow_action", data.ai_action)}>AI案にする</button>
             </p>
           )}
-          {status === "ready" && (
+          {(data.chat.length > 0 || (status === "ready" && date >= todayKey)) && (
             <div className="reflection-chat">
               {data.chat.map((m, i) => (
                 <p key={i} className={m.role === "user" ? "chat-user" : "chat-ai"}>
                   {m.role === "user" ? "あなた：" : "AI："}{m.text}
                 </p>
               ))}
-              {awaitingReply && <p className="muted">返事を考え中…（PCが数分で書き込みます）</p>}
-              <textarea rows={2} maxLength={CHAT_TEXT_MAX} value={reply} placeholder="ツッコミに返信"
-                onChange={(e) => setReply(e.target.value)} />
-              <button type="button" onClick={sendReply} disabled={sending || !reply.trim()}>
-                {sending ? "送信中…" : "返信"}
-              </button>
+              {awaitingReply && <p className="muted">返事を考え中…（PCが動いていれば数分で書き込みます）</p>}
+              {status === "ready" && date >= todayKey && (
+                <>
+                  <textarea rows={2} maxLength={CHAT_TEXT_MAX} value={reply} placeholder="ツッコミに返信"
+                    onChange={(e) => setReply(e.target.value)} />
+                  <button type="button" onClick={sendReply} disabled={sending || !reply.trim()}>
+                    {sending ? "送信中…" : "返信"}
+                  </button>
+                </>
+              )}
             </div>
           )}
         </section>
