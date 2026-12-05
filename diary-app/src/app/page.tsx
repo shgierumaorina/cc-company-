@@ -6,10 +6,12 @@ import MonthGrid from "@/components/MonthGrid";
 import StreakBadge from "@/components/StreakBadge";
 import DiaryPanel from "@/components/DiaryPanel";
 import HabitChecks from "@/components/HabitChecks";
+import ReflectionPanel from "@/components/ReflectionPanel";
+import { logicalDateKey } from "@/lib/reflection";
 import type { DiaryEntry, HabitState, NoteState } from "@/lib/db";
 import type { Category } from "@/lib/categories";
 import { NOTE_LABELS, type Habit, type NoteField } from "@/lib/habits";
-import { daysInMonth, getWeekDates, monthKey, pad2, toDateKey } from "@/lib/date";
+import { daysInMonth, getWeekDates, monthKey, pad2 } from "@/lib/date";
 
 type ViewMode = "week" | "month";
 
@@ -32,8 +34,7 @@ const EMPTY_NOTES: NoteState = {
 
 export default function Home() {
   const todayKey = useMemo(() => {
-    const now = new Date();
-    return toDateKey(now.getFullYear(), now.getMonth() + 1, now.getDate());
+    return logicalDateKey(new Date());
   }, []);
   const weekDates = useMemo(() => getWeekDates(todayKey), [todayKey]);
 
@@ -356,6 +357,12 @@ export default function Home() {
             />
           )}
         </div>
+        <ReflectionPanel
+          key={selectedDate}
+          date={selectedDate}
+          todayKey={todayKey}
+          reflectionTextUpdatedAt={entries.free?.updated_at ?? null}
+        />
         <HabitChecks
           checks={habits}
           notes={notes}

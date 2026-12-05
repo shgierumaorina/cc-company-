@@ -97,6 +97,7 @@ button {
 
 .calendar-panel,
 .habit-panel,
+.reflection-panel,
 .diary-panel {
   background: var(--color-panel);
   color: var(--color-text);
@@ -524,4 +525,64 @@ button {
   margin-top: 22px;
   padding-top: 18px;
   border-top: 1px dashed var(--color-panel-border);
+}
+
+.reflection-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 22px;
+}
+
+.reflection-panel h3 {
+  margin: 0 0 6px;
+  font-size: 0.95rem;
+}
+
+.reflection-panel p {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.reflection-panel input {
+  flex: 1;
+  min-width: 12em;
+  background: var(--color-panel-soft);
+  color: var(--color-text);
+  border: 1px solid var(--color-panel-border);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-family: inherit;
+  font-size: 0.95rem;
+}
+
+.reflection-panel button {
+  border: 1px solid var(--color-panel-border);
+  border-radius: 8px;
+  background: var(--color-panel-soft);
+  color: var(--color-text);
+  padding: 6px 12px;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.reflection-panel button.is-active {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+  color: #fff;
+}
+
+.reflection-panel .muted {
+  color: var(--color-text-muted);
+}
+
+.reflection-ai {
+  white-space: pre-wrap;
+}
+
+.reflection-error {
+  color: #d33;
 }
