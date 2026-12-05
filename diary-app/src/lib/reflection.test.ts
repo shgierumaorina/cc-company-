@@ -2,6 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   aiCommentStatus,
+  appendChat,
+  chatAwaitingReply,
+  parseChat,
   logicalDateKey,
   nextDraft,
   previousDateKey,
@@ -105,4 +108,32 @@ test("aiCommentStatus", () => {
     }),
     "stale"
   );
+});
+
+test("parseChat: 壊れた値は空", () => {
+  assert.deepEqual(parseChat(""), []);
+  assert.deepEqual(parseChat("{oops"), []);
+  assert.deepEqual(parseChat('{"role":"user"}'), []);
+  assert.deepEqual(parseChat('[{"role":"x","text":"a","at":"t"},{"role":"ai","text":"b","at":"t"}]'), [
+    { role: "ai", text: "b", at: "t" },
+  ]);
+});
+
+test("appendChat: 追加・検証・上限", () => {
+  const one = appendChat("", "user", "  釣り ", "2026-12-05T14:00:00Z");
+  assert.deepEqual(parseChat(one), [{ role: "user", text: "釣り", at: "2026-12-05T14:00:00Z" }]);
+  assert.equal(appendChat(one, "admin", "x", "t"), null);
+  assert.equal(appendChat(one, "ai", "   ", "t"), null);
+  assert.equal(appendChat(one, "ai", "あ".repeat(1001), "t"), null);
+  assert.ok(appendChat(one, "ai", "あ".repeat(1000), "t"));
+  let raw: string | null = "";
+  for (let i = 0; i < 30; i++) raw = appendChat(raw, "user", `m${i}`, "t");
+  assert.equal(appendChat(raw, "ai", "over", "t"), null);
+});
+
+test("chatAwaitingReply", () => {
+  assert.equal(chatAwaitingReply([]), false);
+  assert.equal(chatAwaitingReply(parseChat(appendChat("", "user", "a", "t"))), true);
+  const both = appendChat(appendChat("", "user", "a", "t"), "ai", "b", "t");
+  assert.equal(chatAwaitingReply(parseChat(both)), false);
 });

@@ -115,3 +115,51 @@ export function aiCommentStatus(input: {
   }
   return date < todayKey ? "stale" : "waiting";
 }
+
+// ツッコミへの返信（会話）。daily_notes の field "chat" に JSON 配列で保存する。
+export const CHAT_FIELD = "chat";
+export const CHAT_TEXT_MAX = 1000;
+export const CHAT_MAX_MESSAGES = 30;
+export const CHAT_ROLES = ["user", "ai"] as const;
+export type ChatRole = (typeof CHAT_ROLES)[number];
+export interface ChatMessage {
+  role: ChatRole;
+  text: string;
+  at: string;
+}
+
+function isChatMessage(v: unknown): v is ChatMessage {
+  const m = v as ChatMessage;
+  return (
+    typeof m === "object" && m !== null &&
+    (CHAT_ROLES as readonly string[]).includes(m.role) &&
+    typeof m.text === "string" && typeof m.at === "string"
+  );
+}
+
+// 保存値を読む。壊れていたら空の会話として扱う。
+export function parseChat(raw: string | null | undefined): ChatMessage[] {
+  if (!raw) return [];
+  try {
+    const data: unknown = JSON.parse(raw);
+    return Array.isArray(data) ? data.filter(isChatMessage) : [];
+  } catch {
+    return [];
+  }
+}
+
+// 1件足した保存値を返す。役割・本文が不正、または会話が上限に達していたら null。
+export function appendChat(raw: string | null | undefined, role: unknown, text: unknown, at: string): string | null {
+  if (typeof role !== "string" || !(CHAT_ROLES as readonly string[]).includes(role)) return null;
+  if (typeof text !== "string") return null;
+  const trimmed = text.trim();
+  if (!trimmed || trimmed.length > CHAT_TEXT_MAX) return null;
+  const chat = parseChat(raw);
+  if (chat.length >= CHAT_MAX_MESSAGES) return null;
+  return JSON.stringify([...chat, { role: role as ChatRole, text: trimmed, at }]);
+}
+
+// 最後の発言が本人なら、AIの返事待ち。
+export function chatAwaitingReply(chat: ChatMessage[]): boolean {
+  return chat.length > 0 && chat[chat.length - 1].role === "user";
+}
