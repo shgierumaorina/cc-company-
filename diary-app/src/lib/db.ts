@@ -4,7 +4,11 @@ import path from "path";
 import type { Category } from "./categories";
 import { HABITS, NOTE_FIELDS, type Habit, type NoteField } from "./habits";
 import {
+  CHAT_FIELD,
   REFLECTION_FIELDS,
+  appendChat,
+  parseChat,
+  type ChatMessage,
   previousDateKey,
   weekStartKey,
   type ReflectionField,
@@ -299,6 +303,7 @@ export interface Reflection {
   ai_comment: string;
   ai_action: string;
   weekly_focus: string;
+  chat: ChatMessage[];
   updated_at: Record<ReflectionField | "reflection_text", string | null>;
 }
 
@@ -317,6 +322,10 @@ export async function getReflection(date: string): Promise<Reflection> {
     sql: `SELECT updated_at FROM daily_notes WHERE date = ? AND field = '${REFLECTION_TEXT_AT}'`,
     args: [date],
   });
+  const chat = await db.execute({
+    sql: "SELECT value FROM daily_notes WHERE date = ? AND field = ?",
+    args: [date, CHAT_FIELD],
+  });
 
   const reflection: Reflection = {
     date,
@@ -326,6 +335,7 @@ export async function getReflection(date: string): Promise<Reflection> {
     ai_comment: "",
     ai_action: "",
     weekly_focus: await getWeeklyFocus(weekStartKey(date)),
+    chat: parseChat(chat.rows[0] ? String(chat.rows[0].value) : ""),
     updated_at: {
       tomorrow_action: null,
       action_result: null,
@@ -402,4 +412,23 @@ export async function computeStreak(todayKey: string): Promise<number> {
     cursor = shiftDateKey(cursor, -1);
   }
   return streak;
+}
+
+// ツッコミへの返信を1件足す。不正・上限超えなら null。
+export async function addChatMessage(date: string, role: unknown, text: unknown): Promise<Reflection | null> {
+  const db = await getDb();
+  const now = new Date().toISOString();
+  const cur = await db.execute({
+    sql: "SELECT value FROM daily_notes WHERE date = ? AND field = ?",
+    args: [date, CHAT_FIELD],
+  });
+  const next = appendChat(cur.rows[0] ? String(cur.rows[0].value) : "", role, text, now);
+  if (next === null) return null;
+  await db.execute({
+    sql: `INSERT INTO daily_notes (date, field, value, updated_at)
+          VALUES (?, ?, ?, ?)
+          ON CONFLICT(date, field) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+    args: [date, CHAT_FIELD, next, now],
+  });
+  return getReflection(date);
 }

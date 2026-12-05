@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Reflection } from "@/lib/db";
 import {
   aiCommentStatus,
+  CHAT_TEXT_MAX,
+  chatAwaitingReply,
   nextDraft,
   reflectionInputUpdatedAt,
   weekStartKey,
@@ -24,6 +26,8 @@ export default function ReflectionPanel({ date, todayKey, reflectionTextUpdatedA
   const [tomorrow, setTomorrow] = useState("");
   const [focusDraft, setFocusDraft] = useState("");
   const [editingFocus, setEditingFocus] = useState(false);
+  const [reply, setReply] = useState("");
+  const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const dateRef = useRef(date);
 
@@ -65,12 +69,14 @@ export default function ReflectionPanel({ date, todayKey, reflectionTextUpdatedA
       })
     : "none";
 
-  // ツッコミ待ちの間は1分おきに読み直す
+  const awaitingReply = data ? chatAwaitingReply(data.chat) : false;
+
+  // ツッコミ待ち・返事待ちの間は1分おきに読み直す
   useEffect(() => {
-    if (status !== "waiting") return;
+    if (status !== "waiting" && !awaitingReply) return;
     const id = setInterval(loadWithError, POLL_MS);
     return () => clearInterval(id);
-  }, [status, loadWithError]);
+  }, [status, awaitingReply, loadWithError]);
 
   const save = async (field: ReflectionField, value: string) => {
     setError(null);
@@ -85,6 +91,29 @@ export default function ReflectionPanel({ date, todayKey, reflectionTextUpdatedA
       if (dateRef.current === date) apply(json, field === "tomorrow_action");
     } catch (e) {
       setError((e as Error).message || "保存に失敗しました");
+    }
+  };
+
+  const sendReply = async () => {
+    if (!reply.trim() || sending) return;
+    setError(null);
+    setSending(true);
+    try {
+      const res = await fetch(`/api/reflection/${date}/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ role: "user", text: reply }),
+      });
+      if (!res.ok) throw new Error(`送信に失敗しました（${res.status}）`);
+      const json = (await res.json()) as Reflection;
+      if (dateRef.current === date) {
+        apply(json);
+        setReply("");
+      }
+    } catch (e) {
+      setError((e as Error).message || "送信に失敗しました");
+    } finally {
+      setSending(false);
     }
   };
 
@@ -173,6 +202,21 @@ export default function ReflectionPanel({ date, todayKey, reflectionTextUpdatedA
               AI案：{data.ai_action}{" "}
               <button type="button" onClick={() => save("tomorrow_action", data.ai_action)}>AI案にする</button>
             </p>
+          )}
+          {status === "ready" && (
+            <div className="reflection-chat">
+              {data.chat.map((m, i) => (
+                <p key={i} className={m.role === "user" ? "chat-user" : "chat-ai"}>
+                  {m.role === "user" ? "あなた：" : "AI："}{m.text}
+                </p>
+              ))}
+              {awaitingReply && <p className="muted">返事を考え中…（PCが数分で書き込みます）</p>}
+              <textarea rows={2} maxLength={CHAT_TEXT_MAX} value={reply} placeholder="ツッコミに返信"
+                onChange={(e) => setReply(e.target.value)} />
+              <button type="button" onClick={sendReply} disabled={sending || !reply.trim()}>
+                {sending ? "送信中…" : "返信"}
+              </button>
+            </div>
           )}
         </section>
       )}
