@@ -19,7 +19,8 @@ interface ReflectionPanelProps {
   reflectionTextUpdatedAt: string | null;
 }
 
-const POLL_MS = 60_000;
+// 待っている間に読み直す間隔。PCは15秒おきに見ているので、届いたらすぐ出す
+const POLL_MS = 10_000;
 
 export default function ReflectionPanel({ date, todayKey, reflectionTextUpdatedAt }: ReflectionPanelProps) {
   const [data, setData] = useState<Reflection | null>(null);
@@ -30,6 +31,8 @@ export default function ReflectionPanel({ date, todayKey, reflectionTextUpdatedA
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const dateRef = useRef(date);
+  // 今出ているエラーが読み込みの失敗か（読み直せたら消してよいのはこれだけ。保存・送信の失敗は残す）
+  const loadErrorRef = useRef(false);
 
   const savedTomorrowRef = useRef("");
 
@@ -50,9 +53,14 @@ export default function ReflectionPanel({ date, todayKey, reflectionTextUpdatedA
     apply(json);
   }, [date, apply]);
 
+  const showLoadError = useCallback((e: Error) => {
+    loadErrorRef.current = true;
+    setError(e.message || "読み込みに失敗しました");
+  }, []);
+
   const loadWithError = useCallback(() => {
-    load().catch((e: Error) => setError(e.message || "読み込みに失敗しました"));
-  }, [load]);
+    load().catch(showLoadError);
+  }, [load, showLoadError]);
 
   useEffect(() => {
     // 日付が変わった時の状態リセットは、親が key={date} で作り直して行う
@@ -72,15 +80,31 @@ export default function ReflectionPanel({ date, todayKey, reflectionTextUpdatedA
   // 返事はPCが「その日」の分だけ書くので、過去の日付では待たない
   const awaitingReply = data ? date >= todayKey && chatAwaitingReply(data.chat) : false;
 
-  // ツッコミ待ち・返事待ちの間は1分おきに読み直す
+  // ツッコミ待ち・返事待ちの間は10秒おきに読み直す。読めたら前の読み込みエラーは消す
   useEffect(() => {
     if (status !== "waiting" && !awaitingReply) return;
-    const id = setInterval(loadWithError, POLL_MS);
-    return () => clearInterval(id);
-  }, [status, awaitingReply, loadWithError]);
+    const tick = () => {
+      if (document.visibilityState !== "visible") return; // 裏に回っている間は通信しない
+      load()
+        .then(() => {
+          if (!loadErrorRef.current) return;
+          loadErrorRef.current = false;
+          setError(null);
+        })
+        .catch(showLoadError);
+    };
+    const id = setInterval(tick, POLL_MS);
+    // アプリを前に戻した時もすぐ読み直す（裏で止まっていた間の Failed to fetch を消す）
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, [status, awaitingReply, load, showLoadError]);
 
   const save = async (field: ReflectionField, value: string) => {
     setError(null);
+    loadErrorRef.current = false;
     try {
       const res = await fetch(`/api/reflection/${date}`, {
         method: "PUT",
@@ -98,6 +122,7 @@ export default function ReflectionPanel({ date, todayKey, reflectionTextUpdatedA
   const sendReply = async () => {
     if (!reply.trim() || sending) return;
     setError(null);
+    loadErrorRef.current = false;
     setSending(true);
     try {
       const res = await fetch(`/api/reflection/${date}/chat`, {
@@ -120,6 +145,7 @@ export default function ReflectionPanel({ date, todayKey, reflectionTextUpdatedA
 
   const saveFocus = async () => {
     setError(null);
+    loadErrorRef.current = false;
     try {
       const res = await fetch(`/api/weekly-focus/${weekStartKey(date)}`, {
         method: "PUT",
@@ -195,7 +221,7 @@ export default function ReflectionPanel({ date, todayKey, reflectionTextUpdatedA
       {status !== "none" && (
         <section>
           <h3>🔥 AIのツッコミ</h3>
-          {status === "waiting" && <p className="muted">考え中…（PCが数分で書き込みます）</p>}
+          {status === "waiting" && <p className="muted">考え中…（PCが1分ほどで書き込みます）</p>}
           {status === "stale" && <p className="muted">ツッコミが届いていません。PCが止まっていたかも</p>}
           {status === "ready" && <p className="reflection-ai">{data.ai_comment}</p>}
           {showAiAction && (
@@ -211,7 +237,7 @@ export default function ReflectionPanel({ date, todayKey, reflectionTextUpdatedA
                   {m.role === "user" ? "あなた：" : "AI："}{m.text}
                 </p>
               ))}
-              {awaitingReply && <p className="muted">返事を考え中…（PCが動いていれば数分で書き込みます）</p>}
+              {awaitingReply && <p className="muted">返事を考え中…（PCが動いていれば1分ほどで書き込みます）</p>}
               {status === "ready" && date >= todayKey && (
                 <>
                   <textarea rows={2} maxLength={CHAT_TEXT_MAX} value={reply} placeholder="ツッコミに返信"
