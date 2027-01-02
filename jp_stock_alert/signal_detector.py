@@ -284,6 +284,7 @@ def evaluate(code: str, cfg: dict, now: datetime = None) -> dict | None:
         "confirmation": confirmation,
         "strength": strength,
         "signal": strength is not None,
+        "bar_date": hist.index[-1].date(),
     }
 
 

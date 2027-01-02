@@ -71,6 +71,12 @@ def main() -> int:
             log(f"  {code}: 株価データ不足")
             continue
 
+        # 休場日（年末年始・祝日）は最新の足が前の営業日の1日分になり、
+        # 時間按分した平均と比べて出来高急増と誤判定するため判定しない
+        if result["bar_date"] != datetime.now().date():
+            log(f"  {code}: 当日の株価がない（最新={result['bar_date']}、休場日の可能性）- スキップ")
+            continue
+
         log(f"  {code} {master_entry.get('name','')}: "
             f"価格={result['price']} 安値圏={result['low_price']['passed']} "
             f"出来高急増={result['volume_surge']['passed']} ratio={result['volume_surge']['ratio']}")
