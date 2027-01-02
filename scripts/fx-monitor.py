@@ -3,7 +3,7 @@ MXNJPY監視 - GitHub Actions用（AI不使用）
 環境変数: DISCORD_WEBHOOK_URL
 状態ファイル: state/fx-prev.txt（リポジトリに保存）
 """
-import urllib.request, json, os
+import urllib.request, urllib.error, json, os
 from datetime import datetime
 
 DISCORD_URL = os.environ["DISCORD_WEBHOOK_URL"]
@@ -38,8 +38,16 @@ elif rate <= 8.65:
 if alert:
     msg = f"🔔MXNJPY {alert} {jst}"
     data = json.dumps({"content": msg}).encode()
-    req = urllib.request.Request(DISCORD_URL, data=data, headers={"Content-Type": "application/json"})
-    urllib.request.urlopen(req)
+    # Discord(Cloudflare)は Python-urllib の既定User-Agentを403で拒否するため名乗りを付ける
+    req = urllib.request.Request(DISCORD_URL, data=data, headers={
+        "Content-Type": "application/json",
+        "User-Agent": "cc-company-fx-monitor/1.0 (+https://github.com/shgierumaorina/cc-company-)",
+    })
+    try:
+        urllib.request.urlopen(req, timeout=10)
+    except urllib.error.HTTPError as e:
+        print(f"Discord送信失敗: HTTP {e.code} {e.read()[:300]!r}")
+        raise
     print(f"Discord送信: {alert}")
 else:
     print("アラートなし")
